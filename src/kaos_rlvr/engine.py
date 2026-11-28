@@ -120,6 +120,10 @@ class BendRLVREngine:
             "HOME": home,
             "BEND_NO_TELEMETRY": "1",
         }
+        # Preserve locale + temp-dir settings the toolchain relies on.
+        for key in ("TMPDIR", "LANG", "LC_ALL", "TZ"):
+            if os.environ.get(key):
+                env[key] = os.environ[key]
         if "BEND_HOME" in os.environ:
             env["BEND_HOME"] = os.environ["BEND_HOME"]
         if "BENDTT" in os.environ:
@@ -311,11 +315,11 @@ class BendRLVREngine:
         main_key = _sha256(self.bend_version, task.info.task_hash, main_code)
         cached = await self.store.get_diff(main_key)
         if cached is not None:
-            diverged = bool(
-                cached.js_lines
-                and cached.native_lines
-                and cached.js_lines != cached.native_lines
-            )
+            # Reconstruct divergence exactly as the fresh path computes it:
+            # `js_lines != native_lines`. Do NOT require non-empty lists, or a
+            # cached divergence (e.g. JS produced nothing) would silently become
+            # a plain FAIL on cache hit.
+            diverged = cached.js_lines != cached.native_lines
             return (
                 cached.passed,
                 diverged,
@@ -474,6 +478,12 @@ class BendRLVREngine:
         t_start = time.perf_counter()
         task = self.registry.get_task(req.task_id)
         proof_hash = _sha256(task.info.task_hash, req.main_code, req.proof_code)
+        # run_verdict determines whether Lean kernel checking happens; it is part
+        # of the result and must be part of the cache key (esp. verdict_mode="auto"
+        # + verdict_kernel_available toggling).
+        run_verdict = req.verdict_mode == "required" or (
+            req.verdict_mode == "auto" and self.verdict_kernel_available
+        )
         cache_key = _sha256(
             self.bend_version,
             proof_hash,
@@ -481,11 +491,14 @@ class BendRLVREngine:
             req.diff_mode,
             req.verdict_mode,
             "sp1" if self.single_pass else "sp0",
+            "rv1" if run_verdict else "rv0",
         )
 
         if req.use_cache:
             cached = await self.store.get_score(cache_key)
             if cached is not None:
+                # Synthetic recording is independent of score caching and idempotent.
+                await self._maybe_record_synthetic(req, task, cached, proof_hash, run_verdict)
                 return cached
 
         stages: dict[str, StageStatus] = {}
@@ -517,18 +530,12 @@ class BendRLVREngine:
                 await self.store.put_score(cache_key, self.bend_version, result)
             return result
 
-        run_verdict = req.verdict_mode == "required" or (
-            req.verdict_mode == "auto" and self.verdict_kernel_available
-        )
-
         # Materialize ephemeral sandbox
         with tempfile.TemporaryDirectory(prefix="kaos_rlvr_") as tmp_dir:
             sandbox = Path(tmp_dir)
             self.registry.materialize_sandbox(
                 task, req.main_code, req.proof_code, sandbox
             )
-
-            verdict_latency_ms = 0.0
 
             if self.single_pass and run_verdict:
                 # Single-pass Stage 1+2: bend --verdict runs TS checker then Lean kernel in one process
@@ -537,7 +544,6 @@ class BendRLVREngine:
                     cwd=sandbox,
                     timeout_s=DEFAULT_TIMEOUT_VERDICT_S,
                 )
-                verdict_latency_ms = vrd.latency_ms
                 if vrd.timed_out:
                     stages["bend_check"] = StageStatus(
                         passed=False,
@@ -742,7 +748,6 @@ class BendRLVREngine:
                         timeout_s=DEFAULT_TIMEOUT_VERDICT_S,
                     )
                     vrd_ok = self._proof_passed(vrd)
-                    verdict_latency_ms = vrd.latency_ms
                     stages["lean_verdict"] = StageStatus(
                         passed=vrd_ok,
                         timed_out=vrd.timed_out,
@@ -766,6 +771,24 @@ class BendRLVREngine:
                             ),
                             stages=stages,
                             diagnostics=["Stage 2 lean_verdict timed out"],
+                        )
+                    vrd_combined = f"{vrd.stdout}\n{vrd.stderr}"
+                    if not vrd_ok and _INFRA_ERROR_MARKER in vrd_combined:
+                        # BendTT infrastructure error: not a proof outcome; do not
+                        # award partial credit and do not cache transient failures.
+                        diagnostics.append(vrd_combined.strip()[:800])
+                        return ScoreResult(
+                            task_id=req.task_id,
+                            reward=0.0,
+                            verdict="FAIL",
+                            proof_hash=proof_hash,
+                            cache_hit=False,
+                            compiler_divergence=False,
+                            total_latency_ms=round(
+                                (time.perf_counter() - t_start) * 1000.0, 3
+                            ),
+                            stages=stages,
+                            diagnostics=diagnostics,
                         )
                     if not vrd_ok:
                         diagnostics.append((vrd.stderr or vrd.stdout).strip()[:800])
@@ -836,14 +859,12 @@ class BendRLVREngine:
                     if req.use_cache:
                         await self.store.put_score(cache_key, self.bend_version, result)
                     return result
-                diff_verified = True
             else:
                 stages["differential_native_js"] = StageStatus(
                     passed=True,
                     skipped=True,
                     summary="Skipped per diff_mode=never",
                 )
-                diff_verified = False
 
         # All requested gates passed!
         result = ScoreResult(
@@ -859,24 +880,49 @@ class BendRLVREngine:
         )
         if req.use_cache:
             await self.store.put_score(cache_key, self.bend_version, result)
-        if req.record_synthetic and run_verdict:
-            await self.store.record_synthetic(
-                SyntheticRecord(
-                    proof_hash=proof_hash,
-                    task_id=req.task_id,
-                    task_hash=task.info.task_hash,
-                    bend_version=self.bend_version,
-                    prompt=task.info.prompt,
-                    main_code=req.main_code,
-                    proof_code=req.proof_code,
-                    reward=result.reward,
-                    verdict=result.verdict,
-                    verdict_latency_ms=verdict_latency_ms,
-                    diff_verified=diff_verified,
-                    metadata=req.metadata,
-                )
-            )
+        await self._maybe_record_synthetic(req, task, result, proof_hash, run_verdict)
         return result
+
+    async def _maybe_record_synthetic(
+        self,
+        req: ScoreRequest,
+        task: TaskRecord,
+        result: ScoreResult,
+        proof_hash: str,
+        run_verdict: bool,
+    ) -> bool:
+        """Record a PASS into the synthetic store, independent of score caching.
+
+        Requires `record_synthetic`, a full `PASS`, `run_verdict`, and an actual
+        Lean kernel check (`lean_verdict` passed + not skipped). Idempotent via
+        proof-hash dedup, so cache hits and concurrent duplicates are safe.
+        """
+        if not req.record_synthetic:
+            return False
+        if result.verdict != "PASS" or not run_verdict:
+            return False
+        lean = result.stages.get("lean_verdict")
+        if not (lean and lean.passed and not lean.skipped):
+            return False
+        diff = result.stages.get("differential_native_js")
+        diff_verified = bool(diff and diff.passed and not diff.skipped)
+        verdict_latency_ms = float(lean.latency_ms) if lean else 0.0
+        return await self.store.record_synthetic(
+            SyntheticRecord(
+                proof_hash=proof_hash,
+                task_id=req.task_id,
+                task_hash=task.info.task_hash,
+                bend_version=self.bend_version,
+                prompt=task.info.prompt,
+                main_code=req.main_code,
+                proof_code=req.proof_code,
+                reward=result.reward,
+                verdict=result.verdict,
+                verdict_latency_ms=verdict_latency_ms,
+                diff_verified=diff_verified,
+                metadata=req.metadata,
+            )
+        )
 
     async def score_batch(self, req: BatchScoreRequest) -> BatchScoreResponse:
         t0 = time.perf_counter()
