@@ -21,7 +21,11 @@ class DiffCacheEntry:
 
 @dataclass(frozen=True, slots=True)
 class SyntheticRecord:
-    """Verified, zero-divergence rollout record for SFT/RLVR training."""
+    """Verified rollout record for SFT/RLVR training.
+
+    `diff_verified=True` means Stage-3 Native-vs-JS differential oracle also ran
+    and passed; filter on it for a strictly zero-divergence dataset.
+    """
 
     proof_hash: str
     task_id: str

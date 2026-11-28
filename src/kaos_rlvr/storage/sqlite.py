@@ -184,7 +184,10 @@ class SQLiteCacheBackend:
 
 
 class SQLiteSyntheticStore:
-    """SQLite WAL durable store for deduplicated verified synthetic rollouts."""
+    """SQLite WAL durable store for deduplicated verified synthetic rollouts.
+
+    Synthetic rows require Lean-verified `PASS`; `diff_verified` marks Stage-3.
+    """
 
     backend_name = "sqlite"
 
@@ -227,11 +230,14 @@ class SQLiteSyntheticStore:
         with self._lock:
             cur = self._conn.execute(
                 """
-                INSERT OR IGNORE INTO synthetic_dataset
+                INSERT INTO synthetic_dataset
                 (proof_hash, task_id, task_hash, bend_version, prompt, main_code,
                  proof_code, reward, verdict, verdict_latency_ms, diff_verified,
                  metadata_json, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(proof_hash) DO UPDATE SET
+                    diff_verified = 1
+                WHERE synthetic_dataset.diff_verified = 0 AND excluded.diff_verified = 1
                 """,
                 (
                     rec.proof_hash,

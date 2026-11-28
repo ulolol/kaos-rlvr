@@ -94,7 +94,8 @@ class PostgresSyntheticStore:
                  proof_code, reward, verdict, verdict_latency_ms, diff_verified,
                  metadata_json, created_at)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                ON CONFLICT (proof_hash) DO NOTHING
+                ON CONFLICT (proof_hash) DO UPDATE SET diff_verified = TRUE
+                WHERE synthetic_dataset.diff_verified = FALSE AND excluded.diff_verified = TRUE
                 """,
                 (
                     rec.proof_hash,
