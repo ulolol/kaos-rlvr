@@ -62,7 +62,7 @@ def create_app(
 
     app = FastAPI(
         title="kaos-RLVR",
-        version="0.2.0",
+        version="0.1.0",
         description="Low-latency Bend 2 RLVR scoring engine & synthetic formal-data factory",
         lifespan=lifespan,
     )
