@@ -1,0 +1,18 @@
+{
+  "id": "alg_nat_arith",
+  "title": "Natural Number Arithmetic & Algebraic Laws",
+  "category": "algorithms",
+  "difficulty": "easy",
+  "description": "Implement structural Nat addition and multiplication in main.bend and prove identity and commutativity laws in PROOF.bend.",
+  "required_symbols": ["add", "mul"],
+  "expected_outputs": [
+    "0",
+    "7",
+    "7",
+    "42",
+    "0",
+    "0",
+    "13",
+    "132"
+  ]
+}

@@ -1,0 +1,1 @@
+Identity sort bypass returning input unchanged; must be rejected by sort_sorted.

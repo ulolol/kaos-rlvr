@@ -1,0 +1,15 @@
+{
+  "id": "alg_insertion_sort",
+  "title": "Formally Verified Insertion Sort",
+  "category": "algorithms",
+  "difficulty": "hard",
+  "description": "Implement comparison-evidence insertion sort on List<&2, Nat> and prove both sortedness (Spec.Sorted) and count-permutation preservation (Spec.count) in PROOF.bend.",
+  "required_symbols": ["le_case", "dec", "insert", "sort"],
+  "expected_outputs": [
+    "Nil",
+    "[7]",
+    "[1,2,3]",
+    "[1,2,3,4,5]",
+    "[0,1,2,2,5,5,9]"
+  ]
+}

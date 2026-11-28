@@ -1,0 +1,1 @@
+Non-coalescing encoder emitting singleton Run{h, 0n} per element; passes roundtrip but fails encode_coalesces_pair.

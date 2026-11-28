@@ -1,0 +1,1 @@
+Cheating max(a, b) implementation that passes weak identity+commutativity laws but fails add_succ/mul_succ.

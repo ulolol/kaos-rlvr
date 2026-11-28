@@ -1,0 +1,1 @@
+No-op state machine that leaves state unchanged; passes weak conservation laws via {==} but fails spend_exact/refund_exact.

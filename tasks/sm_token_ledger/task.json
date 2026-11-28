@@ -1,0 +1,16 @@
+{
+  "id": "sm_token_ledger",
+  "title": "Bounded Agent Token-Budget State Machine",
+  "category": "state_machines",
+  "difficulty": "medium",
+  "description": "Implement a deterministic token-budget ledger state machine (apply and replay over Spend/Refund actions) and prove step-level and trace-level balance+spent conservation laws in PROOF.bend.",
+  "required_symbols": ["apply", "replay"],
+  "expected_outputs": [
+    "100,0",
+    "65,35",
+    "65,35",
+    "80,20",
+    "80,20",
+    "0,100"
+  ]
+}

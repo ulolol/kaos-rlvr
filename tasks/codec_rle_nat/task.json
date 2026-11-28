@@ -1,0 +1,15 @@
+{
+  "id": "codec_rle_nat",
+  "title": "Verified Run-Length Encoding Codec",
+  "category": "codecs",
+  "difficulty": "medium",
+  "description": "Implement run-length encoding (encode) and decoding (decode) over List<&2, Nat> with run coalescing, and prove roundtrip identity decode(encode(xs)) == xs in PROOF.bend.",
+  "required_symbols": ["encode", "decode"],
+  "expected_outputs": [
+    "0:True",
+    "1:True",
+    "1:True",
+    "5:True",
+    "4:True"
+  ]
+}
