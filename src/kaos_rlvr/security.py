@@ -23,10 +23,12 @@ _IMPORT_RE = re.compile(
     r"^\s*import\s+([^\s]+)(?:\s+as\s+[A-Za-z_][A-Za-z0-9_.]*)?\s*$"
 )
 _HOLE_RE = re.compile(r"(?<![A-Za-z0-9_])\?[A-Za-z_][A-Za-z0-9_]*")
-_UNSAFE_DEF_RE = re.compile(r"^\s*def\s+[A-Za-z_][A-Za-z0-9_.]*\s*\?\s*\(")
+_UNSAFE_DEF_RE = re.compile(
+    r"^\s*def\s+[A-Za-z_][A-Za-z0-9_.]*\s*\?\s*\(", re.MULTILINE
+)
 _LAW_DECL_RE = re.compile(r"^\s*law\s+[A-Za-z_][A-Za-z0-9_.]*\s*:")
 _FORBIDDEN_EFFECT_RE = re.compile(
-    r"\b(?:IO|Process|File|TCP|UDP|Window|Audio|App)\.[A-Za-z_][A-Za-z0-9_]*"
+    r"\b(?:IO|Process|File|TCP|UDP|Window|Audio|App|Chan)\.[A-Za-z_][A-Za-z0-9_]*"
 )
 _FOREIGN_EXT_RE = re.compile(r"""["'][^"']*\.(?:c|h|cc|cpp|js|mjs|ts)["']""")
 _REQUIRED_PROOF_LAWS_IMPORT_RE = re.compile(
@@ -103,11 +105,14 @@ def _scan_single_file(
         violations.append(f"{filename}: effectful/system API calls forbidden ({uniq})")
 
     saw_laws_import = False
+    # `def f?(...)` may have `(` on a following line; scan whole cleaned source.
+    # finditer (not search) reports every occurrence, consistent with other checks.
+    for unsafe_def in _UNSAFE_DEF_RE.finditer(cleaned):
+        lineno = cleaned.count("\n", 0, unsafe_def.start()) + 1
+        violations.append(
+            f"{filename}:{lineno}: non-terminating 'def f?(...)' escape is forbidden"
+        )
     for lineno, line in enumerate(cleaned.splitlines(), start=1):
-        if _UNSAFE_DEF_RE.match(line):
-            violations.append(
-                f"{filename}:{lineno}: non-terminating 'def f?(...)' escape is forbidden"
-            )
         if _LAW_DECL_RE.match(line):
             violations.append(
                 f"{filename}:{lineno}: redefining 'law' outside human-owned LAWS.bend is forbidden"
