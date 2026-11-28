@@ -1,0 +1,26 @@
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.installed.cfg
+*.egg
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local runtime state & databases
+data/
+*.db
+*.db-wal
+*.db-shm
+*.jsonl
+
+# OS & editor
+.DS_Store
+.env
+.env.*
+!.env.example
