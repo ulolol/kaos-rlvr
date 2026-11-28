@@ -86,9 +86,9 @@ See **[USAGE.md](./USAGE.md)** for full CLI, HTTP API, `BendRLVREnv` RL training
 ## Anti-Reward-Hacking Guarantees
 
 1. **Immutable human specs**: `SPEC.bend`, `LAWS.bend`, and `HARNESS.bend` are hashed into `task_hash` and materialized fresh per rollout into an isolated temporary sandbox.
-2. **Static policy gate (`security.py`)**: Rejects `@unsafe`, `?TODO` / `?hole`, `def f?(...)`, foreign `.c`/`.js` imports, remote BendHub imports (`0x...`, `@...`), `..` traversal, `law` redefinitions, and `IO`/`Process`/`File`/`TCP`/`UDP` calls in `< 1 ms`.
-3. **Lean-kernel `--verdict` gate**: Enforces `exit_code == 0`, `"ALL PROOFS CHECK"` in stdout, and absence of `"SOME PROOFS FAIL"`.
-4. **Parallel Native-vs-JS differential oracle**: Compiles and executes `HARNESS.bend` via both `clang` and Node.js to catch silent compiler backend divergence (`COMPILER_DIVERGENCE`) before admitting any record to the synthetic formal-data store.
+2. **Static policy gate (`security.py`)**: Rejects `@unsafe`, `?TODO` / `?hole`, `def f?(...)`, foreign `.c`/`.js` imports, remote BendHub imports (`0x...`, `@...`), `..` traversal, `law` redefinitions, and `IO`/`Process`/`File`/`TCP`/`UDP`/`Chan` calls in `< 1 ms`.
+3. **Lean-kernel `--verdict` gate**: Enforces `exit_code == 0`, `"ALL PROOFS CHECK"` in stdout, and absence of `"SOME PROOFS FAIL"`. `PASS`/`reward=1.0` requires `verdict_mode="required"` (default); `"auto"` falls back to TypeScript `--check-only` + Stage 3 when no Lean kernel is available, and `"skip"` never invokes Lean. `BendTT infrastructure` errors are `FAIL` (`0.0`) and are not cached.
+4. **Parallel Native-vs-JS differential oracle**: Compiles and executes `HARNESS.bend` via both `clang` and Node.js to catch silent compiler backend divergence (`COMPILER_DIVERGENCE`). Reward `1.0` with `diff_mode="on_pass"`/`"always"` requires this oracle; `diff_mode="never"` skips it. Synthetic records require a Lean-verified `PASS` and are `diff_verified=true` only when Stage 3 ran; filter on `diff_verified` for a strictly zero-divergence dataset. `diff_mode="always"` is currently equivalent to `"on_pass"`.
 5. **Automated `LAWS.bend` mutation auditor (`mutation.py`)**: Audits specifications against implementation mutants and adversarial bypasses to catch underspecified laws before training.
 
 ---

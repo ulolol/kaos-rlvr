@@ -144,13 +144,16 @@ curl -s -X POST http://127.0.0.1:8080/v1/score \
 
 **Tuning options:**
 - `reward_mode`:
-  - `"tiered_verifiable"` (default): `0.0` policy reject / broken `main.bend`; `0.15` `main.bend` type-checks; `0.35` JS harness matches oracle; `0.50` TS proof passes but Lean kernel mismatches; `0.80` `--verdict` passes but harness mismatches; `1.0` full `PASS`.
+  - `"tiered_verifiable"` (default): `0.0` policy reject / broken `main.bend`; `0.15` `main.bend` type-checks; `0.35` JS harness matches oracle; `0.50` TS proof passes but Lean kernel mismatches; `0.80` `--verdict` passes but harness mismatches; `1.0` full `PASS`. `1.0` implies Lean verification only with `verdict_mode="required"` (or `"auto"` with an available kernel); `BendTT infrastructure` errors are `0.0`, not `0.50`, and are not cached.
   - `"strict_binary"`: `1.0` on full `PASS`, `0.0` otherwise.
 - `diff_mode`:
   - `"never"`: Fastest inner-loop RLVR mode (~207 ms p50 cold on M1 Pro; skips `clang` + Node differential test).
   - `"on_pass"` (default): Runs parallel Native C vs. Node.js differential test only when `--verdict` passes, and flags `COMPILER_DIVERGENCE` (`reward=0.0`) if Native and JS disagree.
-  - `"always"`: Runs differential check even when proofs fail.
+  - `"always"`: Runs the differential check whenever proofs pass (currently equivalent to `"on_pass"`; Stage 3 is only reached after all proof gates succeed).
 - `verdict_mode`: `"required"` (default), `"auto"`, or `"skip"`.
+  - `"required"`: always run the Lean `BendTT` kernel; `PASS`/`reward=1.0` requires `--verdict`. If the kernel is unavailable, `FAIL` (`BendTT infrastructure`, not cached).
+  - `"auto"`: run the Lean kernel only if `verdict_kernel_available`; otherwise fall back to TypeScript `--check-only` + Stage 3. `PASS`/`reward=1.0` does **not** imply Lean verification in this mode; synthetic recording still requires `run_verdict`. The `run_verdict` flag is part of the cache key.
+  - `"skip"`: never invoke Lean; `PASS`/`reward=1.0` is TypeScript `--check-only` + Stage 3 only. Synthetic recording is disabled (`run_verdict=false`).
 
 ### `POST /v1/score/batch`
 Scores up to 512 rollouts concurrently with bounded semaphore parallelism:
